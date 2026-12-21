@@ -1,0 +1,38 @@
+name = "daddy-alt-verify"
+main = "src/worker/index.ts"
+compatibility_date = "2025-08-01"
+workers_dev = true
+
+# Built by `npm run build:web` (bundled FingerprintJS v5 + CSS, no CDN).
+[assets]
+directory = "./dist/web"
+binding = "ASSETS"
+run_worker_first = true
+
+# Every 5 minutes: prune expired OAuth nonces, IP cache, rate-limit buckets,
+# stale selections and old join rows, and ping the bot's /health endpoint when
+# BOT_HEALTH_URL is set so a free web-service host does not idle it. No raw identifiers are processed.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+# Non-secret values only. Public URLs and keys can live here.
+VERIFY_BASE_URL = "https://daddy-alt-verify.jiqirenzhishen.workers.dev"
+TURNSTILE_SITE_KEY = "0x4AAAAAAG6RSpmn3WjUUAf5"
+ENABLE_PHONE_OTP = "false"
+# Set after the bot host is deployed, e.g. "https://daddy-alt-bot.onrender.com/health".
+BOT_HEALTH_URL = ""
+
+# Secrets: never put these in this file. Set them with Wrangler:
+#   wrangler secret put ALT_HMAC_SECRET          # openssl rand -hex 32 (or 64)
+#   wrangler secret put DB_URL                   # libsql://<db>-<org>.turso.io
+#   wrangler secret put DB_AUTH_TOKEN            # Turso database token
+#   wrangler secret put DISCORD_CLIENT_ID        # OAuth2 application client id
+#   wrangler secret put DISCORD_CLIENT_SECRET    # OAuth2 application client secret
+#   wrangler secret put DISCORD_BOT_TOKEN        # Bot token (membership check + role/message REST)
+#   wrangler secret put TURNSTILE_SECRET_KEY     # Turnstile secret key
+#   wrangler secret put PROXYCHECK_API_KEY       # optional: without it IP reputation fails open to "unknown"
+#
+# In the Discord Developer Portal add this OAuth2 redirect URI:
+#   https://<your-worker-domain>/auth/discord/callback
+# The Worker only needs the `identify` scope; no bot permissions are requested there.

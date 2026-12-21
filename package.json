@@ -1,0 +1,36 @@
+{
+  "name": "daddy-bot-alt-shield",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Free-tier anti-alt verification portal and Discord moderation bot",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "build:bot": "node scripts/build-bot.mjs",
+    "build:worker": "wrangler deploy --dry-run --outdir dist/worker",
+    "build": "npm run build:web && npm run build:bot",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "migrate": "tsx scripts/migrate.ts",
+    "register-commands": "tsx scripts/register-commands.ts",
+    "bot": "tsx src/bot/index.ts",
+    "start": "node dist/bot/index.js",
+    "bot:built": "node dist/bot/index.js",
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "npm run build:web && wrangler deploy"
+  },
+  "dependencies": {
+    "@fingerprintjs/fingerprintjs": "^5.0.1",
+    "@libsql/client": "^0.15.15",
+    "discord.js": "^14.22.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.0.0"
+  }
+}
