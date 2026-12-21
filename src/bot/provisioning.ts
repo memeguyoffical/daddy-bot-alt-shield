@@ -254,6 +254,7 @@ interface OverwriteLike {
 
 interface LockableChannel {
   id: string;
+  name: string;
   type: ChannelType;
   permissionOverwrites: {
     cache: Map<string, OverwriteLike>;
