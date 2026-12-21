@@ -20,8 +20,8 @@ crons = ["*/5 * * * *"]
 VERIFY_BASE_URL = "https://daddy-alt-verify.jiqirenzhishen.workers.dev"
 TURNSTILE_SITE_KEY = "0x4AAAAAAG6RSpmn3WjUUAf5"
 ENABLE_PHONE_OTP = "false"
-# Set after the bot host is deployed, e.g. "https://daddy-alt-bot.onrender.com/health".
-BOT_HEALTH_URL = ""
+# Worker cron pings this endpoint every 5 minutes so the free Render web service stays awake.
+BOT_HEALTH_URL = "https://daddy-bot-alt-shield.onrender.com/health"
 
 # Secrets: never put these in this file. Set them with Wrangler:
 #   wrangler secret put ALT_HMAC_SECRET          # openssl rand -hex 32 (or 64)
