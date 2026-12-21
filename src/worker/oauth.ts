@@ -48,7 +48,10 @@ export async function exchangeCodeForUser(input: {
 
   const tokenResponse = await fetchImpl('https://discord.com/api/v10/oauth2/token', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'User-Agent': 'DiscordBot (https://github.com/memeguyoffical/daddy-bot-alt-shield, 1.0)',
+    },
     body: form.toString(),
   });
   if (!tokenResponse.ok) throw new OAuthError('token_exchange_failed');
@@ -57,7 +60,10 @@ export async function exchangeCodeForUser(input: {
   if (!accessToken) throw new OAuthError('missing_access_token');
 
   const userResponse = await fetchImpl('https://discord.com/api/v10/users/@me', {
-    headers: { Authorization: `Bearer ${accessToken}` },
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'User-Agent': 'DiscordBot (https://github.com/memeguyoffical/daddy-bot-alt-shield, 1.0)',
+    },
   });
   if (!userResponse.ok) throw new OAuthError('user_fetch_failed');
   const user = (await userResponse.json()) as Record<string, unknown>;

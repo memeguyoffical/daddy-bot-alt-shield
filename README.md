@@ -212,7 +212,7 @@ The bot logs only its own status, auto-setup counts, and permission warnings; it
 
 ```bash
 npm run dev:worker     # wrangler dev on http://localhost:8787 using .dev.vars
-npm run bot            # tsx src/bot/index.ts (reads .env)
+npm run bot            # tsx --env-file=.env src/bot/index.ts (reads .env)
 ```
 
 For local Worker runs, copy `.dev.vars.example` to `.dev.vars` and set `VERIFY_BASE_URL=http://localhost:8787`. The example Turnstile keys always pass. Discord OAuth still requires a public HTTPS redirect URI registered in the Developer Portal, so full sign-in testing needs a deployed Worker or tunnel whose URL matches `VERIFY_BASE_URL`.

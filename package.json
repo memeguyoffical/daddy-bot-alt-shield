@@ -14,7 +14,7 @@
     "test:watch": "vitest",
     "migrate": "tsx scripts/migrate.ts",
     "register-commands": "tsx scripts/register-commands.ts",
-    "bot": "tsx src/bot/index.ts",
+    "bot": "tsx --env-file=.env src/bot/index.ts",
     "start": "node dist/bot/index.js",
     "bot:built": "node dist/bot/index.js",
     "dev:worker": "wrangler dev",

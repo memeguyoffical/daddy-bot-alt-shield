@@ -18,13 +18,14 @@ export class DiscordApiError extends Error {
 
 export class DiscordRest {
   private readonly baseUrl: string;
+  private readonly token: string;
+  private readonly fetchImpl: typeof fetch;
 
-  constructor(
-    private readonly token: string,
-    baseUrl = 'https://discord.com/api/v10',
-    private readonly fetchImpl: typeof fetch = fetch,
-  ) {
+  constructor(token: string, baseUrl = 'https://discord.com/api/v10', fetchImpl?: typeof fetch) {
+    this.token = token;
     this.baseUrl = baseUrl.replace(/\/$/, '');
+    // Cloudflare Workers throws "Illegal invocation" if native fetch is called as an object method.
+    this.fetchImpl = fetchImpl ?? fetch.bind(globalThis);
   }
 
   private async wait(ms: number): Promise<void> {
@@ -40,6 +41,8 @@ export class DiscordRest {
     const headers: Record<string, string> = {
       Authorization: `Bot ${this.token}`,
       'Content-Type': 'application/json',
+      // Discord rejects some default proxy/runtime user agents with an opaque error.
+      'User-Agent': 'DiscordBot (https://github.com/memeguyoffical/daddy-bot-alt-shield, 1.0)',
     };
     if (auditLogReason) headers['X-Audit-Log-Reason'] = encodeURIComponent(auditLogReason.slice(0, 400));
 
@@ -52,8 +55,13 @@ export class DiscordRest {
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
         });
-      } catch {
-        throw new DiscordApiError(0, null, 'Discord request failed before a response was received.');
+      } catch (error) {
+        const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown';
+        throw new DiscordApiError(
+          0,
+          null,
+          `Discord request failed before a response was received (${reason.slice(0, 140)}).`,
+        );
       }
       if (response.status === 429 && attempt < 4) {
         attempt++;

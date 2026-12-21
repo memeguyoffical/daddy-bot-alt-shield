@@ -6,7 +6,7 @@ import {
   getGuildConfig,
 } from '../core/db/index.js';
 import { randomToken, signToken, verifyToken } from '../core/crypto.js';
-import { DiscordRest } from '../core/discord-api.js';
+import { DiscordApiError, DiscordRest } from '../core/discord-api.js';
 import type { DbClient } from '../core/types.js';
 import type { WorkerEnv } from './env.js';
 import {
@@ -184,7 +184,14 @@ async function handleOAuthCallback(
   let member;
   try {
     member = await discord.getGuildMember(nonce.guildId, user.id);
-  } catch {
+  } catch (error) {
+    if (error instanceof DiscordApiError) {
+      console.warn(
+        `[verify] Discord membership check failed: status=${error.status} code=${error.discordCode ?? 'none'} detail=${error.message.slice(0, 180)}`,
+      );
+    } else {
+      console.warn('[verify] Discord membership check failed: unexpected error');
+    }
     return errorPage('Verification unavailable', 'We could not confirm your server membership right now. Try again shortly.', 502);
   }
   if (!member) {
