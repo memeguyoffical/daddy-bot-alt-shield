@@ -489,8 +489,15 @@ export async function provisionGuild(
               type: OverwriteType.Role,
             });
             lockedOverwrites++;
-          } catch {
+          } catch (error) {
             lockFailures++;
+            const code =
+              error && typeof error === 'object' && 'code' in error
+                ? String((error as { code?: unknown }).code)
+                : 'unknown';
+            console.warn(
+              `[alt] Channel lock failed in "${channel.name}" (type ${channel.type}): Discord error code ${code}.`,
+            );
           }
         }
       }
