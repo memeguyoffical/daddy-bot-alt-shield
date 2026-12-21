@@ -82,7 +82,7 @@ export async function refreshClusterPanel(input: RefreshPanelInput): Promise<Ref
     nowMs: input.now,
   });
 
-  const channelId = existing?.channel_id ?? input.fallbackChannelId ?? null;
+  let channelId = existing?.channel_id ?? input.fallbackChannelId ?? null;
   if (!channelId) return null;
 
   let messageId = existing?.message_id ?? null;
@@ -99,6 +99,16 @@ export async function refreshClusterPanel(input: RefreshPanelInput): Promise<Ref
     } catch (error) {
       if (error instanceof DiscordApiError && error.status === 404) {
         messageId = null;
+        // If the whole panel channel was deleted, move the panel to the
+        // configured fallback channel instead of trying to post into a dead id.
+        if (
+          error.discordCode === 10003 &&
+          input.fallbackChannelId &&
+          input.fallbackChannelId !== channelId
+        ) {
+          channelId = input.fallbackChannelId;
+          channelChanged = true;
+        }
       } else {
         throw error;
       }

@@ -146,8 +146,8 @@ export async function refreshPanelInGuild(
 ): Promise<RefreshPanelResult | null> {
   const config = options.config ?? (await getGuildConfig(ctx.db, guild.id));
   const existing = await getPanel(ctx.db, guild.id, groupTag);
-  const channelId = existing?.channel_id ?? options.fallbackChannelId ?? null;
-  if (!channelId) return null;
+  const fallback = options.fallbackChannelId ?? config?.staff_alert_channel_id ?? null;
+  if (!existing?.channel_id && !fallback) return null;
 
   const identities = await getClusterIdentities(ctx.db, guild.id, groupTag);
   if (identities.length === 0) return null;
@@ -180,7 +180,7 @@ export async function refreshPanelInGuild(
     liveStatuses,
     page,
     lastAction: options.lastAction,
-    fallbackChannelId: channelId,
+    fallbackChannelId: fallback,
   });
 }
 

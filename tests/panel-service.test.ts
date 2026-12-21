@@ -26,10 +26,11 @@ interface MessageCall {
   body: Record<string, unknown> | null;
 }
 
-function createMessageMock(options: { failNextEditStatus?: number } = {}) {
+function createMessageMock(options: { failNextEditStatus?: number; failNextEditCode?: number } = {}) {
   const calls: MessageCall[] = [];
   let counter = 0;
   let failNextEdit = options.failNextEditStatus ?? 0;
+  let failCode = options.failNextEditCode ?? 10008;
 
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
@@ -49,7 +50,7 @@ function createMessageMock(options: { failNextEditStatus?: number } = {}) {
     if (method === 'PATCH' && /^\/channels\/[^/]+\/messages\/[^/]+$/.test(path) && failNextEdit) {
       const status = failNextEdit;
       failNextEdit = 0;
-      return new Response(JSON.stringify({ code: 10008, message: 'Unknown Message' }), {
+      return new Response(JSON.stringify({ code: failCode, message: 'Unknown target' }), {
         status,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -173,6 +174,41 @@ describe('alert panel lifecycle', () => {
     });
     expect(clamped!.payload.page).toBe(edited!.payload.totalPages - 1);
     expect((await getPanel(db, G, 'AB12CD'))!.page).toBe(edited!.payload.totalPages - 1);
+  });
+
+  it('recreates the panel in the fallback channel when the stored channel was deleted', async () => {
+    const { db } = await createTestDb();
+    await seedCluster(db, 'ACDC02', 2);
+    const mock = createMessageMock();
+    const first = await refreshClusterPanel({
+      db,
+      discord: mock.rest,
+      guildId: G,
+      groupTag: 'ACDC02',
+      now: NOW,
+      fallbackChannelId: STAFF,
+    });
+    expect(first!.panel.channel_id).toBe(STAFF);
+
+    // Simulate the panel channel being deleted: Discord returns 404 Unknown Channel.
+    const deletedMock = createMessageMock({ failNextEditStatus: 404, failNextEditCode: 10003 });
+    const fallback = '566666666666666666';
+    const moved = await refreshClusterPanel({
+      db,
+      discord: deletedMock.rest,
+      guildId: G,
+      groupTag: 'ACDC02',
+      now: NOW + 1000,
+      fallbackChannelId: fallback,
+    });
+
+    expect(deletedMock.calls.map((c) => `${c.method} ${c.path.split('/').slice(0, 4).join('/')}`)).toEqual([
+      `PATCH /channels/${STAFF}/messages`,
+      `POST /channels/${fallback}/messages`,
+      `DELETE /channels/${STAFF}/messages`,
+    ]);
+    expect(moved!.panel.channel_id).toBe(fallback);
+    expect((await getPanel(db, G, 'ACDC02'))!.channel_id).toBe(fallback);
   });
 
   it('recreates the panel when the stored message was deleted in Discord', async () => {
