@@ -256,6 +256,7 @@ interface LockableChannel {
   id: string;
   name: string;
   type: ChannelType;
+  permissionsFor?(member: unknown): { has(permission: bigint): boolean } | null;
   permissionOverwrites: {
     cache: Map<string, OverwriteLike>;
     set(overwrites: OverwriteResolvable[], reason?: string): Promise<unknown>;
@@ -472,6 +473,12 @@ export async function provisionGuild(
         if (candidate.isThread()) continue;
         if (!LOCKABLE_CHANNEL_TYPES.has(channel.type)) continue;
         if (!candidate.permissionOverwrites) continue;
+        // Private channels the bot cannot view reject overwrite edits with
+        // Missing Access (50001); leave them alone instead of warning.
+        if (me && typeof candidate.permissionsFor === 'function') {
+          const perms = candidate.permissionsFor(me);
+          if (perms && !perms.has(PermissionFlagsBits.ViewChannel)) continue;
+        }
         lockable.push(candidate as LockableChannel);
       }
       // Categories first so synced children inherit the new overwrites.
@@ -496,6 +503,8 @@ export async function provisionGuild(
               error && typeof error === 'object' && 'code' in error
                 ? String((error as { code?: unknown }).code)
                 : 'unknown';
+            if (code === '50001') continue; // channel became inaccessible mid-run
+            lockFailures++;
             console.warn(
               `[alt] Channel lock failed in "${channel.name}" (type ${channel.type}): Discord error code ${code}.`,
             );

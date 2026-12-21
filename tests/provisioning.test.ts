@@ -87,7 +87,13 @@ class FakeChannel {
     public id: string,
     public name: string,
     public type: ChannelType,
+    public viewable = true,
   ) {}
+
+  permissionsFor(_member: unknown) {
+    const viewable = this.viewable;
+    return { has: (bit: bigint) => viewable || bit !== PermissionFlagsBits.ViewChannel };
+  }
 
   isThread(): boolean {
     return false;
@@ -110,7 +116,7 @@ interface GuildOptions {
   manageChannels?: boolean;
   botRolePosition?: number;
   existingRoles?: Array<{ name: string; position?: number }>;
-  existingChannels?: Array<{ name: string; type?: ChannelType }>;
+  existingChannels?: Array<{ name: string; type?: ChannelType; viewable?: boolean }>;
 }
 
 function createFakeGuild(options: GuildOptions = {}) {
@@ -141,15 +147,15 @@ function createFakeGuild(options: GuildOptions = {}) {
   }
 
   let channelCounter = 0;
-  const makeChannel = (name: string, type: ChannelType): FakeChannel => {
+  const makeChannel = (name: string, type: ChannelType, viewable = true): FakeChannel => {
     channelCounter++;
     const id = `5000000000000000${String(channelCounter).padStart(2, '0')}`;
-    const channel = new FakeChannel(id, name, type);
+    const channel = new FakeChannel(id, name, type, viewable);
     channels.set(id, channel);
     return channel;
   };
   for (const existing of options.existingChannels ?? []) {
-    makeChannel(existing.name, existing.type ?? ChannelType.GuildText);
+    makeChannel(existing.name, existing.type ?? ChannelType.GuildText, existing.viewable ?? true);
   }
 
   const permissions = new Set<bigint>();
@@ -257,6 +263,8 @@ describe('automatic guild provisioning', () => {
         { name: 'welcome', type: ChannelType.GuildAnnouncement },
         // Discord's server-hub channel type rejects permission overwrite edits.
         { name: 'server-hub', type: 20 as ChannelType },
+        // A private channel the bot cannot view must be skipped, not counted as a failure.
+        { name: '___hidden___', type: ChannelType.GuildText, viewable: false },
       ],
     });
 
@@ -360,6 +368,7 @@ describe('automatic guild provisioning', () => {
     expect(state.channel('verify').permissionOverwrites.edits).toEqual([]);
     expect(state.channel('alt-staff').permissionOverwrites.edits).toEqual([]);
     expect(state.channel('server-hub').permissionOverwrites.edits).toEqual([]);
+    expect(state.channel('___hidden___').permissionOverwrites.edits).toEqual([]);
 
     // Verify card posted once as Components V2 to the verify channel.
     const messagePosts = mock.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/messages'));
