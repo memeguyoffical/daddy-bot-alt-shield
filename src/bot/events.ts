@@ -12,14 +12,19 @@ import {
 import { normalizeUsername } from '../core/scoring.js';
 import { bootstrapGuild } from './auto-setup.js';
 import type { BotContext } from './context.js';
-import { refreshExistingPanelForUser } from './helpers.js';
+import { clearTimedActions, refreshExistingPanelForUser } from './helpers.js';
 
 const BANNED_NAME_TTL_MS = 30 * 86_400_000;
 
-async function onMemberAdd(ctx: BotContext, member: GuildMember): Promise<void> {
+export async function onMemberAdd(ctx: BotContext, member: GuildMember): Promise<void> {
   if (member.user.bot) return;
   const guild = member.guild;
-  const config = await getGuildConfig(ctx.db, guild.id);
+  let config = await getGuildConfig(ctx.db, guild.id);
+  if (!config) {
+    // A join right after the bot is invited can race with first-time auto-setup.
+    await bootstrapGuild(ctx, guild).catch(() => undefined);
+    config = await getGuildConfig(ctx.db, guild.id);
+  }
   if (!config) return;
   const now = Date.now();
   const inviteCode = await ctx.invites.resolve(guild.id).catch(() => null);
@@ -59,7 +64,7 @@ async function onMemberRemove(ctx: BotContext, member: GuildMember | PartialGuil
   if (updated) await refreshExistingPanelForUser(ctx, member.guild, member.id);
 }
 
-async function onBanAdd(ctx: BotContext, ban: GuildBan): Promise<void> {
+export async function onBanAdd(ctx: BotContext, ban: GuildBan): Promise<void> {
   const guild = ban.guild;
   const config = await getGuildConfig(ctx.db, guild.id);
   if (!config) return;
@@ -70,6 +75,7 @@ async function onBanAdd(ctx: BotContext, ban: GuildBan): Promise<void> {
     now,
     accountCreatedAt: ban.user.createdTimestamp,
   });
+  await clearTimedActions(ctx, guild.id, ban.user.id).catch(() => undefined);
   const normalized = normalizeUsername(ban.user.username);
   if (normalized) {
     await setBannedName(ctx.db, guild.id, ban.user.id, normalized, now + BANNED_NAME_TTL_MS);

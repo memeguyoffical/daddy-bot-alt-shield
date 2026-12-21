@@ -45,8 +45,10 @@ export interface PermissionAuditResult {
 
 /**
  * Read-only audit. It never edits channel overwrites. A finding is emitted for
- * every channel where @everyone can still post/connect or where a configured
- * Quarantine/Muted role lacks an explicit Denied override for the relevant bit.
+ * every channel where @everyone can still see and post/connect, or where a
+ * configured Quarantine/Muted role lacks an explicit Denied override for the
+ * relevant bit. Channels hidden from @everyone are not reported as posting or
+ * voice gaps because denied View Channel already prevents both.
  */
 export function auditGuildPermissions(
   guild: Guild,
@@ -69,9 +71,10 @@ export function auditGuildPermissions(
 
     const issues: string[] = [];
     const typed = channel as unknown as OverwriteContainer & { parent?: OverwriteContainer | null };
+    const everyoneCanView = everyoneAllowed(guild, typed, PermissionFlagsBits.ViewChannel);
     if (isText) {
       const bit = PermissionFlagsBits.SendMessages;
-      if (everyoneAllowed(guild, typed, bit)) issues.push('@everyone can **Send Messages**');
+      if (everyoneCanView && everyoneAllowed(guild, typed, bit)) issues.push('@everyone can **Send Messages**');
       if (config.quarantine_role_id && !roleExplicitlyDenied(typed, config.quarantine_role_id, bit)) {
         issues.push('Quarantine lacks a Denied override for **Send Messages**');
       }
@@ -81,7 +84,7 @@ export function auditGuildPermissions(
     }
     if (isVoice) {
       const bit = PermissionFlagsBits.Connect;
-      if (everyoneAllowed(guild, typed, bit)) issues.push('@everyone can **Connect**');
+      if (everyoneCanView && everyoneAllowed(guild, typed, bit)) issues.push('@everyone can **Connect**');
       if (config.quarantine_role_id && !roleExplicitlyDenied(typed, config.quarantine_role_id, bit)) {
         issues.push('Quarantine lacks a Denied override for **Connect**');
       }

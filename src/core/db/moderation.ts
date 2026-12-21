@@ -301,6 +301,18 @@ export async function saveSelection(
   });
 }
 
+export async function deleteSelection(
+  db: DbClient,
+  guildId: string,
+  groupTag: string,
+  moderatorId: string,
+): Promise<void> {
+  await db.execute({
+    sql: 'DELETE FROM alt_action_selections WHERE guild_id = ? AND group_tag = ? AND moderator_id = ?',
+    args: [guildId, groupTag, moderatorId],
+  });
+}
+
 export async function getSelection(
   db: DbClient,
   guildId: string,

@@ -29,15 +29,39 @@ class FakeCollection<K, V> extends Map<K, V> {
   }
 }
 
+class FakeBits {
+  bits = new Set<bigint>();
+
+  get bitfield(): bigint {
+    let mask = 0n;
+    for (const bit of this.bits) mask |= bit;
+    return mask;
+  }
+
+  has(bit: bigint): boolean {
+    return this.bits.has(bit);
+  }
+
+  add(bit: bigint): void {
+    this.bits.add(bit);
+  }
+
+  delete(bit: bigint): void {
+    this.bits.delete(bit);
+  }
+}
+
 class FakeOverwrite {
-  allow = new Set<bigint>();
-  deny = new Set<bigint>();
+  allow = new FakeBits();
+  deny = new FakeBits();
+  type?: OverwriteType;
 }
 
 class FakeOverwriteManager {
   cache = new Map<string, FakeOverwrite>();
   edits: Array<{ id: string; options: PermissionOverwriteOptions; type?: OverwriteType }> = [];
   setCalls = 0;
+  failCode: string | null = null;
 
   private apply(target: FakeOverwrite, options: PermissionOverwriteOptions): void {
     for (const [key, value] of Object.entries(options)) {
@@ -56,10 +80,12 @@ class FakeOverwriteManager {
   async set(
     overwrites: Array<{ id: string; allow?: bigint[]; deny?: bigint[]; type?: OverwriteType }>,
   ): Promise<void> {
+    if (this.failCode) throw { code: this.failCode };
     this.setCalls++;
     this.cache.clear();
     for (const overwrite of overwrites) {
       const target = new FakeOverwrite();
+      target.type = overwrite.type;
       for (const bit of overwrite.allow ?? []) target.allow.add(bit);
       for (const bit of overwrite.deny ?? []) target.deny.add(bit);
       this.cache.set(overwrite.id, target);
@@ -71,6 +97,7 @@ class FakeOverwriteManager {
     options: PermissionOverwriteOptions,
     overwriteOptions?: { type?: OverwriteType },
   ): Promise<FakeChannel> {
+    if (this.failCode) throw { code: this.failCode };
     this.edits.push({ id, options, type: overwriteOptions?.type });
     const target = this.cache.get(id) ?? new FakeOverwrite();
     this.cache.set(id, target);
@@ -116,7 +143,12 @@ interface GuildOptions {
   manageChannels?: boolean;
   botRolePosition?: number;
   existingRoles?: Array<{ name: string; position?: number }>;
-  existingChannels?: Array<{ name: string; type?: ChannelType; viewable?: boolean }>;
+  existingChannels?: Array<{
+    name: string;
+    type?: ChannelType;
+    viewable?: boolean;
+    lockErrorCode?: string;
+  }>;
 }
 
 function createFakeGuild(options: GuildOptions = {}) {
@@ -155,7 +187,12 @@ function createFakeGuild(options: GuildOptions = {}) {
     return channel;
   };
   for (const existing of options.existingChannels ?? []) {
-    makeChannel(existing.name, existing.type ?? ChannelType.GuildText, existing.viewable ?? true);
+    const channel = makeChannel(
+      existing.name,
+      existing.type ?? ChannelType.GuildText,
+      existing.viewable ?? true,
+    );
+    channel.permissionOverwrites.failCode = existing.lockErrorCode ?? null;
   }
 
   const permissions = new Set<bigint>();
@@ -544,6 +581,70 @@ describe('automatic guild provisioning', () => {
     expect(result.lockedOverwrites).toBe(0);
     expect(state.channel('general').permissionOverwrites.edits).toEqual([]);
     expect(state.channel('verify').permissionOverwrites.setCalls).toBe(1);
+  });
+
+  it('restores drifted managed overwrites on existing configured channels and avoids writes when clean', async () => {
+    const { guild, state, ctx } = await setup();
+    const first = await provisionGuild(ctx, guild, { now: NOW, postCard: false });
+    expect(first.repairedChannels).toEqual([]);
+    const config = first.config;
+    const verify = state.channel('verify');
+    const staff = state.channel('alt-staff');
+    const log = state.channel('mod-log');
+    const setCalls = () => [
+      verify.permissionOverwrites.setCalls,
+      staff.permissionOverwrites.setCalls,
+      log.permissionOverwrites.setCalls,
+    ];
+    expect(setCalls()).toEqual([1, 1, 1]);
+
+    // Drift #verify: @everyone is allowed to post again.
+    await verify.permissionOverwrites.edit(GUILD_ID, { SendMessages: true });
+    // Drift #alt-staff: the Alt Moderator overwrite is removed.
+    staff.permissionOverwrites.cache.delete(config.alt_mod_role_id!);
+    // Drift #mod-log: @everyone gains an extra permission that is not in the managed set.
+    log.permissionOverwrites.cache.get(GUILD_ID)!.allow.add(PermissionFlagsBits.ManageMessages);
+
+    const repaired = await provisionGuild(ctx, guild, { now: NOW + 60_000, postCard: false });
+    expect(repaired.repairedChannels.sort()).toEqual(['alt-staff', 'mod-log', 'verify']);
+    expect(repaired.createdRoles).toEqual([]);
+    expect(repaired.createdChannels).toEqual([]);
+    expect(repaired.lockedOverwrites).toBe(0);
+    expect(repaired.warnings).toEqual([]);
+    expect(setCalls()).toEqual([2, 2, 2]);
+
+    const verifyEveryone = verify.permissionOverwrites.cache.get(GUILD_ID)!;
+    expect(verifyEveryone.deny.has(PermissionFlagsBits.SendMessages)).toBe(true);
+    expect(verifyEveryone.allow.has(PermissionFlagsBits.SendMessages)).toBe(false);
+    const staffMod = staff.permissionOverwrites.cache.get(config.alt_mod_role_id!)!;
+    expect(staffMod.allow.has(PermissionFlagsBits.ViewChannel)).toBe(true);
+    expect(staffMod.allow.has(PermissionFlagsBits.SendMessages)).toBe(true);
+    const logEveryone = log.permissionOverwrites.cache.get(GUILD_ID)!;
+    expect(logEveryone.allow.has(PermissionFlagsBits.ManageMessages)).toBe(false);
+    expect(logEveryone.deny.has(PermissionFlagsBits.ViewChannel)).toBe(true);
+
+    // The next clean run must not rewrite any managed channel.
+    const clean = await provisionGuild(ctx, guild, { now: NOW + 120_000, postCard: false });
+    expect(clean.repairedChannels).toEqual([]);
+    expect(clean.lockedOverwrites).toBe(0);
+    expect(clean.warnings).toEqual([]);
+    expect(setCalls()).toEqual([2, 2, 2]);
+  });
+
+  it('counts a failed channel lock once per overwrite', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { guild, ctx } = await setup({
+      existingChannels: [{ name: 'general', lockErrorCode: '50013' }],
+    });
+
+    const result = await provisionGuild(ctx, guild, { now: NOW, postCard: false });
+
+    expect(result.lockFailures).toBe(2);
+    expect(result.lockedOverwrites).toBe(0);
+    expect(result.warnings).toContain(
+      "Could not add Quarantine/Muted locks to 2 channel overwrite(s). Check the bot's Manage Roles permission and channel access.",
+    );
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 });
 

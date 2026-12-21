@@ -13,13 +13,12 @@ import {
 import {
   addTimedAction,
   addWhitelistPair,
-  deleteTimedAction,
+  deleteSelection,
   getClusterIdentities,
   getIdentity,
   getPanel,
   getSelection,
   insertModAction,
-  listTimedActionsForUser,
   markIdentityBanned,
   saveSelection,
   setBannedName,
@@ -33,6 +32,7 @@ import type { GuildConfig } from '../core/types.js';
 import type { BotContext } from './context.js';
 import {
   authorizeStaff,
+  clearTimedActions,
   editEphemeral,
   fetchMember,
   GUARD_MESSAGES,
@@ -399,11 +399,6 @@ interface TargetOutcome {
   detail: string;
 }
 
-async function deleteUserTimedActions(ctx: BotContext, guildId: string, userId: string): Promise<void> {
-  const rows = await listTimedActionsForUser(ctx.db, guildId, userId);
-  for (const row of rows) await deleteTimedAction(ctx.db, row.id);
-}
-
 async function logModeration(
   ctx: BotContext,
   config: GuildConfig,
@@ -477,6 +472,10 @@ async function executeBatch(ctx: BotContext, batch: BatchInput): Promise<string>
 
   const succeeded = outcomes.filter((o) => o.ok).length;
   if (touched.length > 0) {
+    // A moderator's selected targets are single-use. Clearing after any
+    // successful action prevents repeat clicks (especially one-click
+    // Unmute / Release) from re-running on the same accounts by accident.
+    await deleteSelection(ctx.db, guild.id, groupTag, moderatorId).catch(() => undefined);
     const summary = `${ACTION_LABEL[action]} by <@${moderatorId}>: ${succeeded}/${batch.targetIds.length} target(s) succeeded`;
     try {
       await refreshPanelInGuild(ctx, guild, groupTag, { config, lastAction: summary, now });
@@ -525,7 +524,7 @@ async function performAction(
       if (!config.muted_role_id) return { ok: false, detail: 'Muted role is not configured. Run /alt setup.' };
       await ctx.rest.addRole(guild.id, member.id, config.muted_role_id, auditReason);
       await ctx.rest.setServerMute(guild.id, member.id, true, auditReason).catch(() => undefined);
-      await deleteUserTimedActions(ctx, guild.id, member.id);
+      await clearTimedActions(ctx, guild.id, member.id);
       if (duration) {
         await addTimedAction(ctx.db, {
           guildId: guild.id,
@@ -567,7 +566,7 @@ async function performAction(
       if (!applied.ok) return { ok: false, detail: 'Could not update roles (missing permission or role hierarchy).' };
       await ctx.rest.timeoutMember(guild.id, member.id, null, auditReason).catch(() => undefined);
       await ctx.rest.setServerMute(guild.id, member.id, false, auditReason).catch(() => undefined);
-      await deleteUserTimedActions(ctx, guild.id, member.id);
+      await clearTimedActions(ctx, guild.id, member.id);
       await setIdentityStatus(ctx.db, { guildId: guild.id, userId: member.id, status: 'verified', now, verifiedAt: now });
       await logModeration(ctx, config, {
         guildId: guild.id,
@@ -597,7 +596,7 @@ async function performAction(
       if (normalized) {
         await setBannedName(ctx.db, guild.id, member.id, normalized, now + BANNED_NAME_TTL_MS);
       }
-      await deleteUserTimedActions(ctx, guild.id, member.id);
+      await clearTimedActions(ctx, guild.id, member.id);
       const deletionLabel =
         seconds === 0 ? 'messages kept' : seconds === 86400 ? 'deleted messages from last 24h' : 'deleted messages from last 7d';
       await logModeration(ctx, config, {
@@ -646,7 +645,7 @@ async function performAction(
       }
       await ctx.rest.timeoutMember(guild.id, member.id, null, auditReason).catch(() => undefined);
       await ctx.rest.setServerMute(guild.id, member.id, false, auditReason).catch(() => undefined);
-      await deleteUserTimedActions(ctx, guild.id, member.id);
+      await clearTimedActions(ctx, guild.id, member.id);
       await setIdentityStatus(ctx.db, { guildId: guild.id, userId: member.id, status: 'whitelisted', now, verifiedAt: now });
       await logModeration(ctx, config, {
         guildId: guild.id,

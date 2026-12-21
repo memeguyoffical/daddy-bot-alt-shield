@@ -8,16 +8,24 @@ import {
   type RepliableInteraction,
 } from 'discord.js';
 import {
+  deleteTimedAction,
   getClusterIdentities,
   getGuildConfig,
   getPanel,
   listClusterTagsForUser,
+  listTimedActionsForUser,
 } from '../core/db/index.js';
 import { clampText, PANEL_PAGE_SIZE } from '../core/panel.js';
 import { refreshClusterPanel, type RefreshPanelResult } from '../core/panel-service.js';
 import { guardAltAction, type AltActor, type AltTarget } from '../core/permissions.js';
 import type { GuildConfig } from '../core/types.js';
 import type { BotContext } from './context.js';
+
+/** Drops pending timed-mute expiry rows after a ban, release, or manual unmute. */
+export async function clearTimedActions(ctx: BotContext, guildId: string, userId: string): Promise<void> {
+  const rows = await listTimedActionsForUser(ctx.db, guildId, userId);
+  for (const row of rows) await deleteTimedAction(ctx.db, row.id);
+}
 
 export async function fetchMember(guild: Guild, userId: string): Promise<GuildMember | null> {
   const cached = guild.members.cache.get(userId);

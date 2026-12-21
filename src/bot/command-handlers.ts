@@ -160,12 +160,16 @@ async function handleSetup(
   if (provision.createdChannels.length > 0) {
     autoParts.push(`channels ${provision.createdChannels.map((name) => `#${name}`).join(', ')}`);
   }
+  const repairedNote =
+    provision.repairedChannels.length > 0
+      ? ` Restored permissions on ${provision.repairedChannels.map((name) => `#${name}`).join(', ')}.`
+      : '';
   const autoNote =
-    autoParts.length > 0
+    (autoParts.length > 0
       ? `Created ${autoParts.join(' and ')}.${provision.lockedOverwrites > 0 ? ` Applied ${provision.lockedOverwrites} Quarantine/Muted channel lock(s).` : ''}`
       : provision.lockedOverwrites > 0
         ? `Applied ${provision.lockedOverwrites} Quarantine/Muted channel lock(s) to existing channels.`
-        : 'All roles and channels were already in place.';
+        : 'All roles and channels were already in place.') + repairedNote;
 
   let cardNote = 'Not requested.';
   const postOption = interaction.options.getBoolean('post_verify_card', false);

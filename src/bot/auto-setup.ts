@@ -33,6 +33,13 @@ export async function bootstrapGuild(ctx: BotContext, guild: Guild): Promise<voi
       `[alt] Auto-setup in "${guild.name}": applied ${result.lockedOverwrites} channel lock(s) for Quarantine/Muted.`,
     );
   }
+  if (result.repairedChannels.length > 0) {
+    console.log(
+      `[alt] Auto-setup in "${guild.name}": restored permissions on managed channel(s) ${result.repairedChannels
+        .map((name) => `#${name}`)
+        .join(', ')}.`,
+    );
+  }
   for (const warning of result.warnings) {
     console.warn(`[alt] Auto-setup in "${guild.name}": ${warning}`);
   }

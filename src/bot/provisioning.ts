@@ -93,6 +93,8 @@ export interface ProvisionResult {
   existingRoles: string[];
   createdChannels: string[];
   existingChannels: string[];
+  /** Existing configured channels whose managed overwrites were missing or drifted. */
+  repairedChannels: string[];
   lockedOverwrites: number;
   lockFailures: number;
   cardUrl: string | null;
@@ -249,7 +251,16 @@ export function buildManagedOverwrites(
 }
 
 interface OverwriteLike {
-  deny: { has(bit: bigint): boolean };
+  allow: { has(bit: bigint): boolean; bitfield?: bigint | number };
+  deny: { has(bit: bigint): boolean; bitfield?: bigint | number };
+  type?: OverwriteType | number;
+}
+
+interface DesiredOverwrite {
+  id: string;
+  type?: OverwriteType | number;
+  allow?: bigint[];
+  deny?: bigint[];
 }
 
 interface LockableChannel {
@@ -290,6 +301,57 @@ function alreadyLocked(channel: LockableChannel, roleId: string, bits: bigint[])
   return bits.every((bit) => existing.deny.has(bit));
 }
 
+function fieldMask(field: { bitfield?: bigint | number }): bigint | null {
+  if (typeof field.bitfield === 'bigint') return field.bitfield;
+  if (typeof field.bitfield === 'number') return BigInt(field.bitfield);
+  return null;
+}
+
+function bitsMask(bits: bigint[] | undefined): bigint {
+  return (bits ?? []).reduce((mask, bit) => mask | bit, 0n);
+}
+
+/**
+ * Exact comparison of the managed overwrites the bot owns on its three
+ * channels. Extra allowed bits or a missing/wrong overwrite count as drift.
+ */
+function managedOverwritesMatch(channel: LockableChannel, desired: OverwriteResolvable[]): boolean {
+  for (const raw of desired) {
+    const want = raw as unknown as DesiredOverwrite;
+    if (!want || typeof want.id !== 'string') continue;
+    const have = channel.permissionOverwrites.cache.get(want.id);
+    if (!have) return false;
+    if (want.type !== undefined && have.type !== undefined && have.type !== want.type) return false;
+    const haveAllow = fieldMask(have.allow);
+    const haveDeny = fieldMask(have.deny);
+    if (haveAllow !== null && haveDeny !== null) {
+      if (haveAllow !== bitsMask(want.allow) || haveDeny !== bitsMask(want.deny)) return false;
+      continue;
+    }
+    // Minimal test doubles may only expose `.has()`; still require every intended bit.
+    if (!(want.allow ?? []).every((bit) => have.allow.has(bit))) return false;
+    if (!(want.deny ?? []).every((bit) => have.deny.has(bit))) return false;
+  }
+  return true;
+}
+
+async function applyManagedOverwrites(
+  guild: Guild,
+  channel: LockableChannel,
+  config: GuildConfig,
+  botUserId: string,
+  kind: 'verify' | 'staff' | 'log',
+): Promise<'unchanged' | 'repaired' | 'failed'> {
+  const desired = buildManagedOverwrites(guild, config, botUserId, kind);
+  if (managedOverwritesMatch(channel, desired)) return 'unchanged';
+  try {
+    await channel.permissionOverwrites.set(desired, PROVISION_AUDIT_REASON);
+    return 'repaired';
+  } catch {
+    return 'failed';
+  }
+}
+
 function addWarning(warnings: string[], message: string): void {
   if (!warnings.includes(message)) warnings.push(message);
 }
@@ -310,6 +372,7 @@ export async function provisionGuild(
   const existingRoles: string[] = [];
   const createdChannels: string[] = [];
   const existingChannels: string[] = [];
+  const repairedChannels: string[] = [];
   const config: GuildConfig = { ...(await ensureGuildConfig(ctx.db, guild.id, now)) };
   let changed = false;
 
@@ -372,6 +435,22 @@ export async function provisionGuild(
     const current = currentId ? guild.channels.cache.get(currentId) : undefined;
     if (current && current.isTextBased() && !current.isThread()) {
       existingChannels.push(current.name);
+      if (canManageRoles && botUserId) {
+        const outcome = await applyManagedOverwrites(
+          guild,
+          current as unknown as LockableChannel,
+          config,
+          botUserId,
+          spec.kind,
+        );
+        if (outcome === 'repaired') repairedChannels.push(current.name);
+        else if (outcome === 'failed') {
+          addWarning(
+            warnings,
+            `Could not restore permissions on the existing #${current.name} channel. Check Manage Roles and channel access.`,
+          );
+        }
+      }
       continue;
     }
     if (currentId) {
@@ -388,12 +467,14 @@ export async function provisionGuild(
       config[spec.field] = byName.id;
       existingChannels.push(byName.name);
       changed = true;
-      try {
-        await (byName as unknown as LockableChannel).permissionOverwrites.set(
-          buildManagedOverwrites(guild, config, botUserId, spec.kind),
-          PROVISION_AUDIT_REASON,
-        );
-      } catch {
+      const outcome = await applyManagedOverwrites(
+        guild,
+        byName as unknown as LockableChannel,
+        config,
+        botUserId,
+        spec.kind,
+      );
+      if (outcome === 'failed') {
         addWarning(
           warnings,
           `Could not set permissions on the existing #${byName.name} channel. Check Manage Roles and channel access.`,
@@ -504,7 +585,6 @@ export async function provisionGuild(
                 ? String((error as { code?: unknown }).code)
                 : 'unknown';
             if (code === '50001') continue; // channel became inaccessible mid-run
-            lockFailures++;
             console.warn(
               `[alt] Channel lock failed in "${channel.name}" (type ${channel.type}): Discord error code ${code}.`,
             );
@@ -557,6 +637,7 @@ export async function provisionGuild(
     existingRoles,
     createdChannels,
     existingChannels,
+    repairedChannels,
     lockedOverwrites,
     lockFailures,
     cardUrl,

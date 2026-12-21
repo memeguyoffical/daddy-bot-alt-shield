@@ -4,10 +4,12 @@ import {
   consumeNonce,
   consumeRateLimit,
   createNonce,
+  deleteSelection,
   findEarliestClusterTag,
   findMatches,
   getClusterIdentities,
   getIdentity,
+  getSelection,
   getWhitelistedOthers,
   listWhitelistPairs,
   markIdentityBanned,
@@ -15,6 +17,7 @@ import {
   purgeUserData,
   reassignClusters,
   removeWhitelistPairByUsers,
+  saveSelection,
   saveVerificationIdentity,
   getGuildStats,
   insertSignalEvent,
@@ -206,6 +209,33 @@ describe('nonces and rate limits', () => {
     expect(results).toEqual([true, true, true, false]);
     // After the window expires the bucket resets.
     expect(await consumeRateLimit(db, 'k', 3, 600_000, 601_001)).toBe(true);
+  });
+});
+
+describe('panel target selections', () => {
+  it('scopes selections to moderator and clears them after use', async () => {
+    const { db } = await createTestDb();
+    await saveSelection(db, {
+      guildId: G,
+      groupTag: 'AAAAAA',
+      moderatorId: 'mod1',
+      targetIds: ['u1', 'u2'],
+      expiresAt: 2000,
+    });
+    await saveSelection(db, {
+      guildId: G,
+      groupTag: 'AAAAAA',
+      moderatorId: 'mod2',
+      targetIds: ['u3'],
+      expiresAt: 2000,
+    });
+
+    expect(await getSelection(db, G, 'AAAAAA', 'mod1', 1000)).toEqual(['u1', 'u2']);
+    expect(await getSelection(db, G, 'AAAAAA', 'mod1', 2000)).toBeNull();
+
+    await deleteSelection(db, G, 'AAAAAA', 'mod1');
+    expect(await getSelection(db, G, 'AAAAAA', 'mod1', 1000)).toBeNull();
+    expect(await getSelection(db, G, 'AAAAAA', 'mod2', 1000)).toEqual(['u3']);
   });
 });
 
