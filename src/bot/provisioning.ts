@@ -14,6 +14,19 @@ import type { BotContext } from './context.js';
 
 export const PROVISION_AUDIT_REASON = 'Alt protection auto-setup';
 
+// Channel types that accept the Quarantine/Muted permission overwrites this
+// module writes. Unknown or directory/hub types (for example Discord's
+// server-hub, type 20) reject those edits, so the lock pass skips them.
+const LOCKABLE_CHANNEL_TYPES = new Set<number>([
+  ChannelType.GuildText,
+  ChannelType.GuildVoice,
+  ChannelType.GuildCategory,
+  ChannelType.GuildAnnouncement,
+  ChannelType.GuildStageVoice,
+  ChannelType.GuildForum,
+  ChannelType.GuildMedia,
+]);
+
 type ManagedRoleField =
   | 'verified_role_id'
   | 'unverified_role_id'
@@ -456,6 +469,7 @@ export async function provisionGuild(
           isThread(): boolean;
         };
         if (candidate.isThread()) continue;
+        if (!LOCKABLE_CHANNEL_TYPES.has(channel.type)) continue;
         if (!candidate.permissionOverwrites) continue;
         lockable.push(candidate as LockableChannel);
       }

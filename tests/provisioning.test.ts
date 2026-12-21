@@ -255,6 +255,8 @@ describe('automatic guild provisioning', () => {
         { name: 'voice', type: ChannelType.GuildVoice },
         { name: 'General', type: ChannelType.GuildCategory },
         { name: 'welcome', type: ChannelType.GuildAnnouncement },
+        // Discord's server-hub channel type rejects permission overwrite edits.
+        { name: 'server-hub', type: 20 as ChannelType },
       ],
     });
 
@@ -354,9 +356,10 @@ describe('automatic guild provisioning', () => {
     }
     expect(result.lockedOverwrites).toBe(8);
     expect(result.lockFailures).toBe(0);
-    // Managed channels were not touched by the generic lock pass.
+    // Managed channels and unsupported channel types were not touched by the generic lock pass.
     expect(state.channel('verify').permissionOverwrites.edits).toEqual([]);
     expect(state.channel('alt-staff').permissionOverwrites.edits).toEqual([]);
+    expect(state.channel('server-hub').permissionOverwrites.edits).toEqual([]);
 
     // Verify card posted once as Components V2 to the verify channel.
     const messagePosts = mock.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/messages'));
